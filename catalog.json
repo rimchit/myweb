@@ -1,5 +1,10 @@
 [
  {
+  "id": 2,
+  "name": "qora ko'ylak",
+  "image": "catalog/1796451586_387e9e.jpg"
+ },
+ {
   "id": 1,
   "name": "kastyum",
   "image": "catalog/1796451568_4d0cc8.jpg"
