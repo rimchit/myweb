@@ -41,20 +41,56 @@
   button:disabled { opacity: .45; }
   #status { margin-top: 16px; text-align: center; color: var(--hint); font-size: 14px; min-height: 20px; }
   #status.err { color: #d93025; }
-  /* ---- Kiyimlar katalogi ---- */
   [hidden] { display: none !important; }
-  .step { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; margin: 4px 0 10px; }
-  .step b {
-    width: 22px; height: 22px; border-radius: 50%; background: var(--btn); color: var(--btn-text);
-    font-size: 12px; display: inline-flex; align-items: center; justify-content: center;
+
+  /* ---- "Tanlovingiz yo'qmi?" kartochkasi ---- */
+  #suggest {
+    margin-top: 14px; padding: 14px; border-radius: 16px; background: var(--card);
+    display: flex; align-items: center; gap: 12px;
   }
-  #catalog { margin-bottom: 20px; }
+  .sg-thumbs { display: flex; flex: 0 0 auto; }
+  .sg-thumbs img {
+    width: 40px; height: 52px; object-fit: cover; border-radius: 9px; background: #fff;
+    box-shadow: 0 0 0 2px var(--card); margin-left: -14px;
+  }
+  .sg-thumbs img:first-child { margin-left: 0; }
+  .sg-text { flex: 1; min-width: 0; font-size: 13px; color: var(--hint); line-height: 1.35; }
+  .sg-text b { display: block; color: var(--text); font-size: 15px; margin-bottom: 2px; }
+  #sgOpen {
+    width: auto; flex: 0 0 auto; margin: 0; padding: 10px 14px; font-size: 14px; border-radius: 11px;
+  }
+  #shop { display: none; margin-top: 12px; text-align: center; font-size: 14px; }
+  #shop a { color: var(--btn); font-weight: 600; text-decoration: none; }
+
+  /* ---- Variantlar oynasi (pastdan chiqadi) ---- */
+  #sheet { position: fixed; inset: 0; z-index: 20; }
+  #sheet .bd { position: absolute; inset: 0; background: rgba(0, 0, 0, .45); opacity: 0; transition: opacity .2s; }
+  #sheet .panel {
+    position: absolute; left: 0; right: 0; bottom: 0; max-width: 520px; margin: 0 auto;
+    max-height: 86vh; display: flex; flex-direction: column;
+    background: var(--bg); border-radius: 18px 18px 0 0;
+    transform: translateY(100%); transition: transform .25s ease;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  #sheet.open .bd { opacity: 1; }
+  #sheet.open .panel { transform: none; }
+  .sh-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px 8px; }
+  .sh-head::before {
+    content: ""; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px;
+    border-radius: 2px; background: var(--hint); opacity: .4;
+  }
+  .sh-head h2 { flex: 1; font-size: 17px; font-weight: 650; margin-top: 8px; }
+  .sh-head p { font-size: 13px; color: var(--hint); }
+  #shClose {
+    width: 32px; height: 32px; margin: 8px 0 0; padding: 0; border-radius: 50%;
+    background: var(--card); color: var(--text); font-size: 16px; flex: 0 0 auto;
+  }
+  .sh-body { overflow-y: auto; padding: 4px 16px 16px; -webkit-overflow-scrolling: touch; }
   .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .cloth {
     position: relative; border-radius: 12px; overflow: hidden; background: #fff; cursor: pointer;
     aspect-ratio: 3 / 4; outline: 3px solid transparent; outline-offset: -3px;
-    box-shadow: 0 0 0 1px rgba(127, 127, 127, .18);
-    transition: transform .12s ease, outline-color .12s ease;
+    box-shadow: 0 0 0 1px rgba(127, 127, 127, .18); transition: transform .12s ease;
   }
   .cloth:active { transform: scale(.97); }
   .cloth img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -70,17 +106,11 @@
     display: flex; align-items: center; justify-content: center;
   }
   .cloth.busy img { opacity: .5; }
-  .cloth.own {
-    background: var(--card); box-shadow: none; border: 2px dashed var(--hint);
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 4px; color: var(--hint); font-size: 12px; text-align: center; padding: 6px;
+  #more { margin-top: 12px; background: var(--card); color: var(--text); padding: 11px; font-size: 14px; }
+  body.lock { overflow: hidden; }
+  @media (prefers-reduced-motion: reduce) {
+    #sheet .panel, #sheet .bd { transition: none; }
   }
-  .cloth.own span:first-child { font-size: 26px; }
-  #more { margin-top: 10px; background: var(--card); color: var(--text); padding: 11px; font-size: 14px; }
-  #shop { display: none; margin-top: 12px; text-align: center; font-size: 14px; }
-  #shop a { color: var(--btn); font-weight: 600; text-decoration: none; }
-  #go { position: sticky; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 3;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
   @media (prefers-reduced-motion: no-preference) {
     .spin { display: inline-block; animation: s 1.2s linear infinite; }
     @keyframes s { to { transform: rotate(360deg); } }
@@ -91,23 +121,39 @@
   <h1>Virtual kiyim kiyish</h1>
   <p class="sub">Kiyim va o'zingizning rasmingizni tanlang, yuboring, natija tayyor bo'lgach chatga keladi.</p>
 
-  <div id="catalog" hidden>
-    <div class="step"><b>1</b> Kiyimni tanlang</div>
-    <div class="grid" id="catGrid"></div>
-    <button id="more" hidden>Yana ko'rsatish</button>
-  </div>
-
-  <div class="step" id="step2" hidden><b>2</b> O'zingizning rasmingiz</div>
   <div class="slots">
     <label class="slot empty" id="slotCloth"><strong>Kiyim</strong><span>Rasm tanlash</span>
       <input type="file" accept="image/*" id="fileCloth"></label>
     <label class="slot empty" id="slotPerson"><strong>Siz</strong><span>Rasm tanlash</span>
       <input type="file" accept="image/*" id="filePerson"></label>
   </div>
+
+  <div id="suggest" hidden>
+    <div class="sg-thumbs" id="sgThumbs"></div>
+    <div class="sg-text" id="sgText"><b>Tanlovingiz yo'qmi?</b>Biz siz uchun mos variantlarni tayyorladik</div>
+    <button id="sgOpen">Variantlarni ko'rish</button>
+  </div>
   <div id="shop">🛍 <a id="shopLink" href="#">Sotib olish</a></div>
 
   <button id="go" disabled>Yuborish</button>
   <div id="status"></div>
+
+  <div id="sheet" hidden>
+    <div class="bd" id="shBd"></div>
+    <div class="panel" role="dialog" aria-modal="true" aria-labelledby="shTitle">
+      <div class="sh-head">
+        <div style="flex:1;min-width:0">
+          <h2 id="shTitle">Siz uchun variantlar</h2>
+          <p id="shSub"></p>
+        </div>
+        <button id="shClose" aria-label="Yopish">✕</button>
+      </div>
+      <div class="sh-body">
+        <div class="grid" id="catGrid"></div>
+        <button id="more" hidden>Yana ko'rsatish</button>
+      </div>
+    </div>
+  </div>
 
 <script>
 // ---- Sozlamalar -----------------------------------------------------------
@@ -264,10 +310,10 @@ $("go").addEventListener("click", async () => {
   }
 });
 
-// ---- Kiyimlar katalogi (catalog.json — admin bot orqali to'ldiradi) -------
+// ---- Siz uchun variantlar (catalog.json — admin bot orqali to'ldiradi) ----
 (function () {
   const PAGE = 30;
-  let items = [], shown = 0, shopUrl = null, picking = 0;
+  let items = [], shown = 0, shopUrl = null, picking = 0, chosen = null;
 
   function clearSel() {
     document.querySelectorAll(".cloth.sel").forEach((x) => x.classList.remove("sel"));
@@ -277,12 +323,49 @@ $("go").addEventListener("click", async () => {
     $("shop").style.display = shopUrl ? "block" : "none";
     if (shopUrl) $("shopLink").textContent = item.name ? `Sotib olish: ${item.name}` : "Sotib olish";
   }
+  function setChosen(item) {
+    chosen = item;
+    const t = $("sgText");
+    t.replaceChildren();
+    const b = document.createElement("b");
+    if (item) {
+      b.textContent = "✓ Variant tanlandi";
+      t.append(b, item.name || "Tayyor kiyim");
+      $("sgOpen").textContent = "Boshqasi";
+    } else {
+      b.textContent = "Tanlovingiz yo'qmi?";
+      t.append(b, "Biz siz uchun mos variantlarni tayyorladik");
+      $("sgOpen").textContent = "Variantlarni ko'rish";
+    }
+  }
   $("shopLink").addEventListener("click", (e) => {
     e.preventDefault();
     if (!shopUrl) return;
     if (/^https:\/\/t\.me\//.test(shopUrl)) tg.openTelegramLink(shopUrl);
     else tg.openLink(shopUrl);
   });
+
+  // ---- Oyna ----
+  function openSheet() {
+    if (!shown) showMore();
+    const sh = $("sheet");
+    sh.hidden = false;
+    document.body.classList.add("lock");
+    requestAnimationFrame(() => requestAnimationFrame(() => sh.classList.add("open")));
+    tg.BackButton?.show();
+    tg.HapticFeedback?.impactOccurred("light");
+  }
+  function closeSheet() {
+    const sh = $("sheet");
+    sh.classList.remove("open");
+    document.body.classList.remove("lock");
+    tg.BackButton?.hide();
+    setTimeout(() => { if (!sh.classList.contains("open")) sh.hidden = true; }, 260);
+  }
+  $("sgOpen").addEventListener("click", openSheet);
+  $("shClose").addEventListener("click", closeSheet);
+  $("shBd").addEventListener("click", closeSheet);
+  tg.BackButton?.onClick(closeSheet);
 
   async function pick(item, el) {
     const my = ++picking;
@@ -297,7 +380,8 @@ $("go").addEventListener("click", async () => {
       setSlot("cloth", new File([blob], "cloth.jpg", { type: blob.type || "image/jpeg" }));
       $("fileCloth").value = "";
       setShop(item);
-      if (!files.person) $("step2").scrollIntoView({ behavior: "smooth", block: "start" });
+      setChosen(item);
+      closeSheet();
     } catch (e) {
       el.classList.remove("sel");
       setStatus("Kiyim rasmini yuklab bo'lmadi. Qayta urinib ko'ring.", true);
@@ -318,6 +402,7 @@ $("go").addEventListener("click", async () => {
       nm.className = "nm"; nm.textContent = item.name;
       el.appendChild(nm);
     }
+    if (chosen && chosen.image === item.image) el.classList.add("sel");
     el.addEventListener("click", () => pick(item, el));
     return el;
   }
@@ -330,8 +415,8 @@ $("go").addEventListener("click", async () => {
   }
   $("more").addEventListener("click", showMore);
 
-  // O'z kiyim rasmini yuklasa — katalogdagi belgi va do'kon havolasi olinadi
-  $("fileCloth").addEventListener("change", () => { picking++; clearSel(); setShop(null); });
+  // O'z kiyim rasmini yuklasa — tanlangan variant bekor qilinadi
+  $("fileCloth").addEventListener("change", () => { picking++; clearSel(); setShop(null); setChosen(null); });
 
   (async () => {
     try {
@@ -342,14 +427,14 @@ $("go").addEventListener("click", async () => {
     } catch { return; }
     if (!items.length) return;
 
-    const own = document.createElement("label");
-    own.className = "cloth own";
-    own.htmlFor = "fileCloth";
-    own.innerHTML = "<span>📷</span><span>O'z kiyimingiz</span>";
-    $("catGrid").appendChild(own);
-    showMore();
-    $("catalog").hidden = false;
-    $("step2").hidden = false;
+    // Kartochkada 3 ta kichik namuna
+    items.slice(0, 3).forEach((it) => {
+      const im = document.createElement("img");
+      im.src = it.image; im.alt = ""; im.loading = "lazy";
+      $("sgThumbs").appendChild(im);
+    });
+    $("shSub").textContent = `${items.length} ta kiyim · bittasini tanlang`;
+    $("suggest").hidden = false;
   })();
 })();
 </script>
