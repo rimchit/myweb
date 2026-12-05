@@ -43,6 +43,16 @@
   #status.err { color: #d93025; }
   [hidden] { display: none !important; }
 
+  /* ---- Tezkor rejim ---- */
+  #catRow { display: flex; align-items: center; gap: 6px; margin-top: 12px; flex-wrap: wrap; font-size: 13px; color: var(--hint); }
+  #catRow button {
+    width: auto; margin: 0; padding: 7px 11px; font-size: 13px; font-weight: 600; border-radius: 999px;
+    background: var(--card); color: var(--text);
+  }
+  #catRow button.on { background: var(--btn); color: var(--btn-text); }
+  #fastInfo { margin-top: 12px; text-align: center; font-size: 13px; color: var(--text); }
+  #fastInfo.off { color: var(--hint); }
+
   /* ---- "Tanlovingiz yo'qmi?" kartochkasi ---- */
   #suggest {
     margin-top: 14px; padding: 14px; border-radius: 16px; background: var(--card);
@@ -134,6 +144,12 @@
     <button id="sgOpen">Variantlarni ko'rish</button>
   </div>
   <div id="shop">🛍 <a id="shopLink" href="#">Sotib olish</a></div>
+  <div id="catRow" hidden>Kiyim turi:
+    <button data-cat="tops" class="on">👕 Ustki</button>
+    <button data-cat="bottoms">👖 Past</button>
+    <button data-cat="one-pieces">👗 Butun</button>
+  </div>
+  <div id="fastInfo" hidden></div>
 
   <button id="go" disabled>Yuborish</button>
   <div id="status"></div>
@@ -381,6 +397,7 @@ $("go").addEventListener("click", async () => {
       $("fileCloth").value = "";
       setShop(item);
       setChosen(item);
+      window.fastSetCloth?.(item);
       closeSheet();
     } catch (e) {
       el.classList.remove("sel");
@@ -436,6 +453,165 @@ $("go").addEventListener("click", async () => {
     $("shSub").textContent = `${items.length} ta kiyim · bittasini tanlang`;
     $("suggest").hidden = false;
   })();
+})();
+
+// ---- Tezkor rejim (FASHN v1.5, Hugging Face ZeroGPU) ----------------------
+// Har kuni bir nechta natija tezkor modelda qilinadi. Limit tugasa, navbat uzun bo'lsa
+// yoki Hugging Face rad etsa — yuqoridagi odatdagi oqim (o'zgarmagan) ishga tushadi.
+(function () {
+  const FAST_URL = "https://fashn-ai-fashn-vton-1-5.hf.space";
+  const API = FAST_URL + "/gradio_api";
+  const qs = new URLSearchParams(location.search);
+  const LIMIT = Math.max(0, parseInt(qs.get("fl") ?? "4", 10) || 0);
+  const MAX_AHEAD = 2;          // navbatda shuncha va undan ko'p odam bo'lsa — odatdagi rejim
+  const FAST_TIMEOUT = 75000;   // ms
+  const STEPS = 30;
+  const dayKey = () => "fast_" + new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const cloud = () => (tg.isVersionAtLeast?.("6.9") && tg.CloudStorage) ? tg.CloudStorage : null;
+
+  let used = 0, bypass = false, cat = "tops", photoType = "model", fastEp = null, busy = false;
+  const left = () => Math.max(0, LIMIT - used);
+
+  function saveUsed() {
+    try { localStorage.setItem(dayKey(), String(used)); } catch {}
+    try { cloud()?.setItem(dayKey(), String(used)); } catch {}
+  }
+  function loadUsed() {
+    return new Promise((res) => {
+      let v = 0;
+      try { v = parseInt(localStorage.getItem(dayKey()) || "0", 10) || 0; } catch {}
+      const cs = cloud();
+      if (!cs) return res(v);
+      const t = setTimeout(() => res(v), 1500);
+      try {
+        cs.getItem(dayKey(), (err, val) => { clearTimeout(t); res(Math.max(v, parseInt(val || "0", 10) || 0)); });
+      } catch { clearTimeout(t); res(v); }
+    });
+  }
+
+  function renderInfo() {
+    const el = $("fastInfo");
+    if (!LIMIT) { el.hidden = true; $("catRow").hidden = true; return; }
+    el.hidden = false;
+    el.classList.toggle("off", left() <= 0);
+    el.textContent = left() > 0
+      ? `⚡ Bugun sizda ${left()} ta tezkor natija bor (~20–40 soniya). Keyingilari ~1 daqiqada.`
+      : `⏳ Bugungi tezkor natijalar tugadi — natija ~1 daqiqada tayyor bo'ladi. Ertaga yana ${LIMIT} ta.`;
+    $("catRow").hidden = !(left() > 0 && files.cloth);
+  }
+  function setCat(c) {
+    cat = ["tops", "bottoms", "one-pieces"].includes(c) ? c : "tops";
+    document.querySelectorAll("#catRow button").forEach((b) => b.classList.toggle("on", b.dataset.cat === cat));
+  }
+  document.querySelectorAll("#catRow button").forEach((b) => b.addEventListener("click", () => {
+    setCat(b.dataset.cat);
+    tg.HapticFeedback?.selectionChanged();
+  }));
+
+  // Katalogdan tanlansa (variantlar oynasi chaqiradi)
+  window.fastSetCloth = (item) => { setCat(item && item.cat); photoType = "flat-lay"; renderInfo(); };
+  // O'z kiyim rasmini yuklasa
+  $("fileCloth").addEventListener("change", () => { photoType = "model"; setTimeout(renderInfo, 0); });
+
+  async function endpoint() {
+    if (fastEp) return fastEp;
+    fastEp = { fn: 2, trigger: 17 };
+    try {
+      const r = await fetch(`${FAST_URL}/config`);
+      const dep = ((await r.json()).dependencies || []).find((d) => d.api_name === "try_on" && d.targets?.length);
+      if (dep) fastEp = { fn: dep.id, trigger: dep.targets[0][0] };
+    } catch {}
+    return fastEp;
+  }
+  async function fastUpload(blob, name) {
+    const form = new FormData();
+    form.append("files", blob, name);
+    const r = await fetch(`${API}/upload`, { method: "POST", body: form });
+    if (!r.ok) throw new Error("upload " + r.status);
+    const path = (await r.json())[0];
+    return { path, url: `${API}/file=${path}`, orig_name: name, meta: { _type: "gradio.FileData" } };
+  }
+
+  async function runFast() {
+    const go = $("go");
+    busy = true;
+    go.disabled = true;
+    const t0 = Date.now();
+    let es = null, quotaOut = false;
+    const fallback = (why) => {
+      console.warn("Tezkor rejim ishlamadi, odatdagi rejimga o'tildi:", why);
+      try { es?.close(); } catch {}
+      busy = false;
+      go.disabled = false;
+      bypass = true;
+      go.click();                       // yuqoridagi odatdagi oqim
+    };
+    try {
+      setProgress(`<span class="spin">⚡</span> Tezkor natija tayyorlanmoqda…`);
+      const [cb, pb] = await Promise.all([shrink(files.cloth), shrink(files.person)]);
+      const ep = await endpoint();
+      const [cl, pr] = await Promise.all([fastUpload(cb, "cloth.jpg"), fastUpload(pb, "person.jpg")]);
+      const hash = crypto.randomUUID().replace(/-/g, "");
+      const j = await fetch(`${API}/queue/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          data: [pr, cl, cat, photoType, STEPS, 1.5, 42, true], event_data: null,
+          fn_index: ep.fn, trigger_id: ep.trigger, session_hash: hash,
+        }),
+      });
+      if (!j.ok) return fallback("join " + j.status);
+
+      const url = await new Promise((resolve, reject) => {
+        es = new EventSource(`${API}/queue/data?session_hash=${hash}`);
+        const timer = setTimeout(() => reject(new Error("timeout")), FAST_TIMEOUT);
+        const fail = (m) => { clearTimeout(timer); reject(new Error(m)); };
+        es.onmessage = (ev) => {
+          let d; try { d = JSON.parse(ev.data); } catch { return; }
+          if (d.msg === "estimation" && typeof d.rank === "number") {
+            if (d.rank >= MAX_AHEAD) return fail("navbat uzun: " + (d.rank + 1));
+            setProgress(`<span class="spin">⚡</span> Navbatda: ${d.rank + 1}-o'rin…`);
+          } else if (d.msg === "process_starts") {
+            setProgress(`<span class="spin">⚡</span> Tezkor natija tayyorlanmoqda…`);
+          } else if (d.msg === "process_completed") {
+            const out = d.output || {};
+            const item = Array.isArray(out.data) ? out.data[0] : null;
+            if (d.success === false || out.error || !item) {
+              const err = String(out.error || out.title || d.title || "xato");
+              if (/quota|limit|zerogpu/i.test(err)) quotaOut = true;
+              return fail(err);
+            }
+            clearTimeout(timer);
+            resolve(typeof item === "string" ? item : item.url);
+          }
+        };
+        es.onerror = () => { /* EventSource o'zi qayta ulanadi; timeout hal qiladi */ };
+      });
+      try { es.close(); } catch {}
+      if (typeof url !== "string" || !url.startsWith(FAST_URL + "/")) return fallback("natija manzili noto'g'ri");
+
+      used += 1; saveUsed(); renderInfo();
+      setStatus("✅ Tayyor! Natija chatga yuborilmoqda…");
+      tg.HapticFeedback?.notificationOccurred("success");
+      setTimeout(() => tg.sendData(JSON.stringify({ url, dur: Math.round((Date.now() - t0) / 1000) })), 400);
+    } catch (e) {
+      if (quotaOut) { used = LIMIT; saveUsed(); renderInfo(); }
+      fallback(e && e.message);
+    }
+  }
+
+  // «Yuborish» bosilganda: imkon bo'lsa avval tezkor rejim
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest || !e.target.closest("#go")) return;
+    if (bypass) { bypass = false; return; }            // odatdagi oqimga o'tkazamiz
+    if (busy) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    if (left() <= 0 || $("go").disabled || !(files.cloth && files.person)) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    runFast();
+  }, true);
+
+  loadUsed().then((v) => { used = Math.min(v, LIMIT); renderInfo(); });
 })();
 </script>
 </body>
